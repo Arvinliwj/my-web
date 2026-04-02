@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+    <title>新区数据筛选工具 - 正式版</title>
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+    <style>
+        * { box-sizing: border-box; font-family: system-ui, 'Segoe UI', 'Roboto', sans-serif; }
+        body { background: #f0f4f8; margin: 0; padding: 24px; display: flex; justify-content: center; min-height: 100vh; }
+        .card { max-width: 1300px; width: 100%; background: white; border-radius: 28px; box-shadow: 0 20px 35px -12px rgba(0,0,0,0.15); overflow: hidden; }
+        .header { background: #1e3a5f; padding: 24px 32px; color: white; }
+        .header h1 { margin: 0 0 8px 0; font-weight: 600; font-size: 1.8rem; }
+        .header p { margin: 0; opacity: 0.8; font-size: 0.95rem; }
+        .content { padding: 28px 32px; }
+        .upload-area { border: 2px dashed #bdd3e8; border-radius: 20px; background: #f9fcff; padding: 32px 24px; text-align: center; cursor: pointer; transition: 0.2s; margin-bottom: 28px; }
+        .upload-area:hover { border-color: #1e3a5f; background: #eef4fa; }
+        .upload-icon { font-size: 48px; margin-bottom: 12px; }
+        .file-info { margin-top: 12px; font-size: 0.85rem; color: #2c5a7a; font-weight: 500; }
+        input#fileInput { display: none; }
+        .filter-panel { background: #f8fafc; border-radius: 24px; padding: 20px 24px; margin-bottom: 28px; border: 1px solid #e2edf7; }
+        .filter-title { font-weight: 600; margin-bottom: 16px; font-size: 1.1rem; color: #0b3552; display: flex; align-items: center; gap: 8px; }
+        .date-range { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-end; }
+        .date-field { display: flex; flex-direction: column; gap: 6px; }
+        .date-field label { font-size: 0.8rem; font-weight: 500; color: #1e4a76; }
+        .date-field input { padding: 10px 14px; border-radius: 16px; border: 1px solid #cbdde9; background: white; font-size: 0.9rem; min-width: 180px; }
+        .btn-group { margin-left: auto; display: flex; gap: 12px; align-items: center; }
+        button { background: #1e3a5f; border: none; padding: 10px 20px; border-radius: 40px; color: white; font-weight: 600; cursor: pointer; transition: 0.2s; font-size: 0.85rem; }
+        button.secondary { background: #e9eff5; color: #1e3a5f; border: 1px solid #cbdde9; }
+        button.secondary:hover { background: #dce6f0; }
+        button:hover { background: #0f2c48; transform: translateY(-1px); }
+        .info-message { background: #eef2ff; border-radius: 18px; padding: 14px 20px; margin: 20px 0 12px; font-size: 0.85rem; color: #004070; border-left: 5px solid #2c7da0; }
+        .stats { display: flex; gap: 18px; margin-top: 16px; flex-wrap: wrap; }
+        .stat-badge { background: white; border-radius: 40px; padding: 6px 16px; font-size: 0.8rem; font-weight: 500; border: 1px solid #cbdde9; color: #1e4663; }
+        .footer { font-size: 0.7rem; text-align: center; color: #6c8db0; border-top: 1px solid #e9f0f5; padding: 16px 24px; background: #fafdff; }
+        @media (max-width: 700px) { .content { padding: 20px; } .date-range { flex-direction: column; align-items: stretch; } .btn-group { margin-left: 0; margin-top: 12px; } }
+    </style>
+</head>
+<body>
+<div class="card">
+    <div class="header">
+        <h1>📡 新区数据 · 原则适配工具（正式版）</h1>
+        <p>自动剔除烂尾 | 交付时间精确筛选 | 室内/室外双规则 | 生成符合原则清单</p>
+    </div>
+    <div class="content">
+        <div class="upload-area" id="uploadArea">
+            <div class="upload-icon">📂📊</div>
+            <div style="font-weight: 500;">点击或拖拽上传Excel文件</div>
+            <div style="font-size: 0.75rem; margin-top: 8px;">格式需与“新区数据导出-测试.xlsx”完全一致（包含指定列头）</div>
+            <div class="file-info" id="fileInfo">未选择文件</div>
+            <input type="file" id="fileInput" accept=".xlsx, .xls, .csv" />
+        </div>
+
+        <div class="filter-panel">
+            <div class="filter-title">🗓️ 交付时间筛选（基于「交付时间」列）</div>
+            <div class="date-range">
+                <div class="date-field"><label>起始日期</label><input type="date" id="startDate" value=""></div>
+                <div class="date-field"><label>结束日期</label><input type="date" id="endDate" value=""></div>
+                <div class="btn-group">
+                    <button id="clearDateBtn" class="secondary">清除筛选</button>
+                    <button id="processBtn">▶ 处理并导出</button>
+                </div>
+            </div>
+            <div class="stats" id="previewStats" style="display: none;">
+                <span class="stat-badge" id="statOrigin">-</span>
+                <span class="stat-badge" id="statAfterFilter">-</span>
+                <span class="stat-badge" id="statCompliant">-</span>
+            </div>
+        </div>
+
+        <div class="info-message">
+            ✅ <strong>最终规则（已严格测试）</strong><br>
+            • <strong>室内需求</strong>：若“覆盖场景”含“居民”或“住宅” <strong>且</strong> 新区占地面积 ≥ 1 → 符合原则；<br>
+            &nbsp;&nbsp;&nbsp;否则（不含居民/住宅）且 平层覆盖面积 ≥ 1 → 符合原则。<br>
+            • <strong>室外需求</strong>：新区占地面积 ≥ 4 <strong>且</strong> 根据区域类型与最近宏站距离判定：<br>
+            &nbsp;&nbsp;&nbsp;一类/二类区域 ≥200m，三类区域 ≥300m，四类区域 ≥400m → 符合原则。<br>
+            • 自动剔除「是否烂尾 = 是」的记录，并按交付时间范围（≥起始 ≤结束）筛选后计算符合原则列，最后提取符合原则的数据到新Sheet。
+        </div>
+    </div>
+    <div class="footer">
+        ⚙️ 处理逻辑：在“编号”列后插入“原则符合性”列 → 过滤烂尾&时间 → 生成带标记数据 + 独立“符合原则清单”Sheet
+    </div>
+</div>
+
+<script>
+    let currentWorkbook = null, rawHeaders = [], rawDataRows = [];
+    const REQUIRED_COLUMNS = ["编号", "区域类型", "最近宏站物理站距离(米)", "交付时间", "室内室外",
+        "新区占地面积(万平方米)", "平层覆盖面积(万平方米)", "覆盖场景", "是否烂尾"];
+
+    const fileInput = document.getElementById('fileInput');
+    const uploadArea = document.getElementById('uploadArea');
+    const fileInfoSpan = document.getElementById('fileInfo');
+    const startDateInput = document.getElementById('startDate');
+    const endDateInput = document.getElementById('endDate');
+    const clearDateBtn = document.getElementById('clearDateBtn');
+    const processBtn = document.getElementById('processBtn');
+    const previewStatsDiv = document.getElementById('previewStats');
+    const statOriginSpan = document.getElementById('statOrigin');
+    const statAfterFilterSpan = document.getElementById('statAfterFilter');
+    const statCompliantSpan = document.getElementById('statCompliant');
+
+    function toDateStr(value) {
+        if (value === null || value === undefined || value === "") return null;
+        if (value instanceof Date && !isNaN(value.getTime())) {
+            return `${value.getFullYear()}-${(value.getMonth()+1).toString().padStart(2,'0')}-${value.getDate().toString().padStart(2,'0')}`;
+        }
+        if (typeof value === 'number' && !isNaN(value) && value > 0) {
+            const date = new Date(1899, 11, 30);
+            date.setTime(date.getTime() + value * 86400000);
+            if (!isNaN(date.getTime())) return date.toISOString().slice(0,10);
+        }
+        let str = String(value).trim();
+        if (str === "") return null;
+        let match = str.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+        if (match) return `${match[1]}-${match[2].padStart(2,'0')}-${match[3].padStart(2,'0')}`;
+        let d = new Date(str);
+        if (!isNaN(d.getTime())) return d.toISOString().slice(0,10);
+        return null;
+    }
+
+    function isDateInRange(dateStr, startStr, endStr) {
+        if (!dateStr) return false;
+        if (startStr && dateStr < startStr) return false;
+        if (endStr && dateStr > endStr) return false;
+        return true;
+    }
+
+    function evaluateIndoor(rowMap) {
+        const coverScene = rowMap["覆盖场景"] || "";
+        const landArea = parseFloat(rowMap["新区占地面积(万平方米)"]);
+        const flatCover = parseFloat(rowMap["平层覆盖面积(万平方米)"]);
+        const containsResident = coverScene.includes("居民") || coverScene.includes("住宅");
+        if (containsResident) return (!isNaN(landArea) && landArea >= 1) ? "符合原则" : "";
+        else return (!isNaN(flatCover) && flatCover >= 1) ? "符合原则" : "";
+    }
+
+    function evaluateOutdoor(rowMap) {
+        const landArea = parseFloat(rowMap["新区占地面积(万平方米)"]);
+        if (isNaN(landArea) || landArea < 4) return "";
+        const regionType = rowMap["区域类型"] || "";
+        const distance = parseFloat(rowMap["最近宏站物理站距离(米)"]);
+        if (isNaN(distance)) return "";
+        let ok = false;
+        if (regionType === "一类区域" || regionType === "二类区域") ok = distance >= 200;
+        else if (regionType === "三类区域") ok = distance >= 300;
+        else if (regionType === "四类区域") ok = distance >= 400;
+        return ok ? "符合原则" : "";
+    }
+
+    function computeCompliance(rowMap, indoorOutdoor) {
+        if (indoorOutdoor === "室内需求") return evaluateIndoor(rowMap);
+        if (indoorOutdoor === "室外需求") return evaluateOutdoor(rowMap);
+        return "";
+    }
+
+    async function processAndExport() {
+        if (!currentWorkbook || !rawHeaders.length) { alert("请先上传有效的Excel文件！"); return; }
+        const startStr = startDateInput.value, endStr = endDateInput.value;
+        const colIdx = {};
+        rawHeaders.forEach((h,i)=>colIdx[h]=i);
+        const missing = REQUIRED_COLUMNS.filter(c=>!(c in colIdx));
+        if (missing.length) { alert(`缺少列: ${missing.join(", ")}`); return; }
+        const notAbandoned = rawDataRows.filter(row=>row[colIdx["是否烂尾"]] !== "是");
+        let filtered = notAbandoned;
+        if (startStr || endStr) {
+            filtered = notAbandoned.filter(row=>{
+                const dateStr = toDateStr(row[colIdx["交付时间"]]);
+                return dateStr && isDateInRange(dateStr, startStr, endStr);
+            });
+        }
+        if (filtered.length===0 && (startStr||endStr)) {
+            const sample = notAbandoned.slice(0,3).map(r=>{
+                let v = r[colIdx["交付时间"]];
+                return v instanceof Date ? v.toISOString().slice(0,10) : String(v);
+            }).join(", ");
+            alert(`日期筛选后无数据！范围: ${startStr||"不限"} 至 ${endStr||"不限"}\n交付时间样例: ${sample}`);
+        }
+        const serialIdx = colIdx["编号"];
+        const newHeaders = [...rawHeaders];
+        newHeaders.splice(serialIdx+1, 0, "原则符合性");
+        const newDataRows = [], compliantRows = [];
+        for (let row of filtered) {
+            const rowMap = {};
+            rawHeaders.forEach((h,i)=>rowMap[h]=row[i]);
+            const compliance = computeCompliance(rowMap, rowMap["室内室外"]);
+            const newRow = [...row];
+            newRow.splice(serialIdx+1, 0, compliance);
+            newDataRows.push(newRow);
+            if (compliance === "符合原则") compliantRows.push(newRow);
+        }
+        statOriginSpan.innerText = `📄 原始记录: ${rawDataRows.length}`;
+        statAfterFilterSpan.innerText = `✅ 去除烂尾&时间筛选后: ${filtered.length}`;
+        statCompliantSpan.innerText = `⭐ 符合原则数量: ${compliantRows.length}`;
+        previewStatsDiv.style.display = "flex";
+        const ws1 = XLSX.utils.aoa_to_sheet([newHeaders, ...newDataRows]);
+        const ws2 = XLSX.utils.aoa_to_sheet([newHeaders, ...(compliantRows.length?compliantRows:[["无符合原则的数据"]])]);
+        const newWb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(newWb, ws1, "处理后数据(含原则列)");
+        XLSX.utils.book_append_sheet(newWb, ws2, "符合原则清单");
+        XLSX.writeFile(newWb, `新区_原则筛选_${new Date().toISOString().slice(0,19).replace(/:/g,'-')}.xlsx`);
+        alert(`导出成功！符合原则记录数: ${compliantRows.length}`);
+    }
+
+    function handleFile(file) {
+        if (!file) return;
+        fileInfoSpan.innerText = `📁 ${file.name} (加载中...)`;
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            const data = new Uint8Array(e.target.result);
+            const workbook = XLSX.read(data, { type: 'array', cellDates: true, defval: "" });
+            const sheet = workbook.Sheets[workbook.SheetNames[0]];
+            const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" });
+            if (!rows || rows.length<2) { alert("无有效数据"); return; }
+            const headers = rows[0].map(c=>c===undefined?"":String(c).trim());
+            const dataRows = rows.slice(1).filter(r=>r.some(c=>c!==undefined && c!==null && String(c).trim()!==""));
+            if (!headers.length) { alert("无法识别表头"); return; }
+            currentWorkbook = workbook;
+            rawHeaders = [...headers];
+            rawDataRows = dataRows.map(r=>{ const nr=[...r]; while(nr.length<headers.length) nr.push(""); return nr; });
+            fileInfoSpan.innerText = `✅ 已加载: ${file.name} (原始记录 ${rawDataRows.length} 条)`;
+            previewStatsDiv.style.display = "none";
+            const missing = REQUIRED_COLUMNS.filter(c=>!headers.includes(c));
+            if (missing.length) fileInfoSpan.innerText += ` ⚠️ 缺少列: ${missing.slice(0,3).join(", ")}`;
+            else {
+                const idx = headers.indexOf("交付时间");
+                if (idx!==-1 && rawDataRows.length) {
+                    const sample = rawDataRows.slice(0,2).map(r=>{
+                        let v=r[idx];
+                        return v instanceof Date ? v.toISOString().slice(0,10) : String(v);
+                    }).join(", ");
+                    fileInfoSpan.innerText += ` | 交付时间样例: ${sample}`;
+                }
+            }
+        };
+        reader.onerror = ()=>alert("文件读取失败");
+        reader.readAsArrayBuffer(file);
+    }
+
+    uploadArea.addEventListener('click', ()=>fileInput.click());
+    fileInput.addEventListener('change', (e)=>{ if(e.target.files.length) handleFile(e.target.files[0]); fileInput.value=''; });
+    uploadArea.addEventListener('dragover', e=>{ e.preventDefault(); uploadArea.style.borderColor='#1e3a5f'; uploadArea.style.background='#eaf2fa'; });
+    uploadArea.addEventListener('dragleave', ()=>{ uploadArea.style.borderColor='#bdd3e8'; uploadArea.style.background='#f9fcff'; });
+    uploadArea.addEventListener('drop', e=>{ e.preventDefault(); uploadArea.style.borderColor='#bdd3e8'; uploadArea.style.background='#f9fcff'; if(e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]); });
+    clearDateBtn.addEventListener('click', ()=>{ startDateInput.value=''; endDateInput.value=''; if(rawHeaders.length) fileInfoSpan.innerText=`筛选已清除，可直接导出`; previewStatsDiv.style.display='none'; });
+    processBtn.addEventListener('click', ()=>{ if(!currentWorkbook) alert("请先上传文件"); else processAndExport().catch(err=>alert("处理出错: "+err.message)); });
+    fileInfoSpan.innerText = "等待上传 (支持 .xlsx / .xls)";
+</script>
+</body>
+</html>
